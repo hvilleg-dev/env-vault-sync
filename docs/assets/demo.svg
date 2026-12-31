@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="431" viewBox="0 0 780 431" role="img" aria-label="env-vault-sync encrypting development and production into one vault, listing them, and comparing .env with the vault by key only">
+<rect width="100%" height="100%" rx="12" fill="#0b1e3a"/>
+<rect width="100%" height="36" rx="12" fill="#12305c"/><rect y="24" width="100%" height="12" fill="#12305c"/>
+<circle cx="22" cy="18" r="6" fill="#ff5f57"/><circle cx="42" cy="18" r="6" fill="#febc2e"/><circle cx="62" cy="18" r="6" fill="#28c840"/>
+<text x="390.0" y="23" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#9cc9ff">terminal</text>
+<text x="22" y="62" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve"><tspan fill="#5ec8ff">$</tspan><tspan fill="#e6f1ff"> env-vault-sync encrypt --env development</tspan></text>
+<text x="22" y="85" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#7ee2a8">Encrypted 3 variable(s) from .env into .env.vault [env: development]</text>
+<text x="22" y="131" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve"><tspan fill="#5ec8ff">$</tspan><tspan fill="#e6f1ff"> env-vault-sync encrypt --env production --file .env.production</tspan></text>
+<text x="22" y="154" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#7ee2a8">Encrypted 3 variable(s) from .env.production into .env.vault [env: production]</text>
+<text x="22" y="200" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve"><tspan fill="#5ec8ff">$</tspan><tspan fill="#e6f1ff"> env-vault-sync list-envs</tspan></text>
+<text x="22" y="223" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#c9d8ea">  development</text>
+<text x="22" y="246" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#c9d8ea">  production</text>
+<text x="22" y="292" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve"><tspan fill="#5ec8ff">$</tspan><tspan fill="#e6f1ff"> env-vault-sync diff --env development</tspan></text>
+<text x="22" y="315" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#c9d8ea">.env compared with .env.vault [env: development]</text>
+<text x="22" y="338" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#ffd36e">  ~ DEBUG  (value differs)</text>
+<text x="22" y="361" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#7ee2a8">  + SENTRY_DSN  (only in .env)</text>
+<text x="22" y="384" font-family="Consolas, Menlo, monospace" font-size="14.5" xml:space="preserve" fill="#ffd36e">  ~ STRIPE_KEY  (value differs)</text>
+</svg>

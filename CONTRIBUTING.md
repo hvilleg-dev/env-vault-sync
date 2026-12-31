@@ -1,31 +1,22 @@
 # Contributing to env-vault-sync
 
-## Development Setup
+**English** · [Español](CONTRIBUTING.es.md)
+
+Thanks for helping. Small, focused pull requests are easiest to review.
 
 ```bash
 git clone https://github.com/hvilleg-dev/env-vault-sync.git
 cd env-vault-sync
-npm install
-npm run dev
+npm test
+node bin/env-vault-sync.js --help
 ```
 
-## Making Changes
+There is nothing to install. You need Node.js 20 or newer.
 
-1. Create a feature branch: `git checkout -b feature/encrypted-sync`
-2. Add tests for new features
-3. Run: `npm test` (must pass)
-4. Commit with conventional messages: `git commit -m "feat: add remote sync"`
-5. Push and open a PR
+1. Create a branch: `git checkout -b feat/new-command`.
+2. Add tests in `tests/`. Never use real secrets in tests or issues.
+3. Run `npm test`.
+4. Use [Conventional Commits](https://www.conventionalcommits.org/).
+5. Open a pull request against `master`. CI runs on Linux, Windows and macOS with Node.js 20, 22 and 24.
 
-## Testing
-
-- Write tests for all security features
-- Maintain >80% coverage
-- Run: `npm test -- --coverage`
-
-## Security Guidelines
-
-- Never commit `.env` or `.vault` files
-- Use 256-bit keys minimum
-- All secrets encrypted at rest
-- Run security audits: `npm audit`
+Please keep the project free of dependencies, and keep vaults made by older versions readable.

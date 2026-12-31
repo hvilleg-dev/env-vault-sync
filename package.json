@@ -1,7 +1,7 @@
 {
   "name": "env-vault-sync",
-  "version": "1.0.1",
-  "description": "Secure environment variable encryption and team synchronization via git-safe .env.vault files. Zero dependencies, AES-256-GCM.",
+  "version": "1.1.0",
+  "description": "Encrypt .env files into one .env.vault that is safe to commit, and share secrets with your team through git. AES-256-GCM, no dependencies.",
   "main": "src/vault.js",
   "bin": {
     "env-vault-sync": "bin/env-vault-sync.js"
@@ -28,16 +28,17 @@
     "email": "hvilleg@gmail.com"
   },
   "scripts": {
-    "test": "node tests/vault.test.js",
+    "test": "node --test",
     "start": "node bin/env-vault-sync.js"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20"
   },
   "files": [
     "bin",
     "src/*.js",
     "README.md",
+    "README.es.md",
     "LICENSE",
     "CHANGELOG.md"
   ],
