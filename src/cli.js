@@ -1,208 +1,161 @@
-const fs = require('fs');
-const path = require('path');
-const { createVault, extractVault, listEnvironments, parseEnvFile, serializeEnvFile } = require('./vault');
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { version } = require('../package.json');
+const { extractVault, listEnvironments, parseEnvFile, upsertEnvironment } = require('./vault');
 
 const VAULT_FILE = '.env.vault';
+const PASSPHRASE_VAR = 'ENV_VAULT_PASSPHRASE';
 
-function printUsage() {
-  console.log(`
-\x1b[1m\x1b[36m🔐 env-vault-sync\x1b[0m — Secure Environment Variable Encryption & Team Sync
+const HELP = `env-vault-sync ${version}
 
-\x1b[1mUsage:\x1b[0m
-  env-vault-sync <command> [options]
+Encrypts your .env files into one .env.vault file that is safe to commit,
+so your team shares secrets through git. AES-256-GCM, key from your
+passphrase with PBKDF2 (SHA-512, 100,000 rounds). No dependencies.
 
-\x1b[1mCommands:\x1b[0m
-  encrypt     Encrypt .env file(s) into a git-safe .env.vault
-  decrypt     Decrypt .env.vault back into .env file(s)
-  list-envs   List environments stored in the vault
-  diff        Compare current .env against vault contents
+Usage:
+  env-vault-sync encrypt     Encrypt .env into .env.vault (adds or replaces one environment)
+  env-vault-sync decrypt     Decrypt one environment of .env.vault into .env
+  env-vault-sync diff        Compare .env with the vault (keys only, unless --show-values)
+  env-vault-sync list-envs   List the environments in the vault
 
-\x1b[1mOptions:\x1b[0m
-  --passphrase <secret>   Encryption/decryption passphrase (required)
-  --env <name>            Target environment name (default: "default")
-  --file <path>           Path to .env file (default: ".env")
-  --vault <path>          Path to vault file (default: ".env.vault")
-  --help                  Show this help message
-`);
-}
+Options:
+  --env <name>          Environment name (default: "default")
+  --file <path>         The .env file (default: ".env")
+  --vault <path>        The vault file (default: ".env.vault")
+  --passphrase <text>   Passphrase. Better: set ${PASSPHRASE_VAR}, so it stays
+                        out of your shell history
+  --force               decrypt: overwrite a .env file that differs from the vault
+  --show-values         diff: print the values, not only the keys
+  -h, --help            Show this help
+  -v, --version         Show the version
+`;
+
+class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const args = { command: null, passphrase: null, env: 'default', file: '.env', vault: VAULT_FILE };
-  const rawArgs = argv.slice(2);
-
-  for (let i = 0; i < rawArgs.length; i++) {
-    const arg = rawArgs[i];
-    if (arg === '--passphrase' && rawArgs[i + 1]) {
-      args.passphrase = rawArgs[++i];
-    } else if (arg === '--env' && rawArgs[i + 1]) {
-      args.env = rawArgs[++i];
-    } else if (arg === '--file' && rawArgs[i + 1]) {
-      args.file = rawArgs[++i];
-    } else if (arg === '--vault' && rawArgs[i + 1]) {
-      args.vault = rawArgs[++i];
-    } else if (arg === '--help') {
-      printUsage();
-      process.exit(0);
-    } else if (!arg.startsWith('-') && !args.command) {
-      args.command = arg;
-    }
+  const args = { command: null, passphrase: null, env: 'default', file: '.env', vault: VAULT_FILE, force: false, showValues: false };
+  const valueFlags = { '--passphrase': 'passphrase', '--env': 'env', '--file': 'file', '--vault': 'vault' };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (valueFlags[arg]) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) throw new UsageError(`${arg} needs a value.`);
+      args[valueFlags[arg]] = value;
+      i += 1;
+    } else if (arg === '--force') args.force = true;
+    else if (arg === '--show-values') args.showValues = true;
+    else if (arg === '-h' || arg === '--help') args.help = true;
+    else if (arg === '-v' || arg === '--version') args.version = true;
+    else if (arg.startsWith('-')) throw new UsageError(`Unknown option: ${arg}`);
+    else if (!args.command) args.command = arg;
+    else throw new UsageError(`Unexpected argument: ${arg}`);
   }
   return args;
 }
 
-function cmdEncrypt(args) {
-  if (!args.passphrase) {
-    console.error('\x1b[31mError: --passphrase is required\x1b[0m');
-    process.exit(1);
+/**
+ * Run the CLI. Returns the exit code.
+ * @param {string[]} argv the arguments after the program name (process.argv also works)
+ */
+function run(argv = process.argv, io = {}) {
+  const out = io.stdout || process.stdout;
+  const err = io.stderr || process.stderr;
+  const env = io.env || process.env;
+  const cwd = io.cwd || process.cwd();
+  // Accepts either the arguments alone or the full process.argv (as in 1.0).
+  const raw = argv.length > 0 && /^node(\.exe)?$/i.test(path.basename(String(argv[0]))) ? argv.slice(2) : argv;
+
+  let args;
+  try {
+    args = parseArgs(raw);
+  } catch (e) {
+    err.write(`Error: ${e.message}\n\n${HELP}`);
+    return 2;
   }
-
-  const envPath = path.resolve(args.file);
-  if (!fs.existsSync(envPath)) {
-    console.error(`\x1b[31mError: File not found: ${envPath}\x1b[0m`);
-    process.exit(1);
+  if (args.help) {
+    out.write(HELP);
+    return 0;
   }
-
-  const envContent = fs.readFileSync(envPath, 'utf-8');
-  const vaultPath = path.resolve(args.vault);
-
-  let existingVault = null;
-  if (fs.existsSync(vaultPath)) {
-    existingVault = JSON.parse(fs.readFileSync(vaultPath, 'utf-8'));
+  if (args.version) {
+    out.write(`${version}\n`);
+    return 0;
   }
-
-  const envFiles = {};
-  if (existingVault && existingVault.environments) {
-    for (const [name, cipher] of Object.entries(existingVault.environments)) {
-      envFiles[name] = cipher;
-    }
-  }
-
-  const tempVault = { version: 1, created: new Date().toISOString(), environments: {} };
-
-  for (const [name, cipher] of Object.entries(envFiles)) {
-    tempVault.environments[name] = cipher;
-  }
-
-  const { encrypt } = require('./vault');
-  tempVault.environments[args.env] = encrypt(envContent, args.passphrase);
-
-  fs.writeFileSync(vaultPath, JSON.stringify(tempVault, null, 2));
-
-  const vars = parseEnvFile(envContent);
-  const varCount = Object.keys(vars).length;
-  console.log(`\x1b[32m✔ Encrypted ${varCount} variable(s) from "${args.file}" → "${args.vault}" [env: ${args.env}]\x1b[0m`);
-}
-
-function cmdDecrypt(args) {
-  if (!args.passphrase) {
-    console.error('\x1b[31mError: --passphrase is required\x1b[0m');
-    process.exit(1);
-  }
-
-  const vaultPath = path.resolve(args.vault);
-  if (!fs.existsSync(vaultPath)) {
-    console.error(`\x1b[31mError: Vault not found: ${vaultPath}\x1b[0m`);
-    process.exit(1);
-  }
-
-  const vaultData = fs.readFileSync(vaultPath, 'utf-8');
-  const decrypted = extractVault(vaultData, args.passphrase, args.env);
-
-  const outputPath = path.resolve(args.file);
-  fs.writeFileSync(outputPath, decrypted);
-
-  const vars = parseEnvFile(decrypted);
-  const varCount = Object.keys(vars).length;
-  console.log(`\x1b[32m✔ Decrypted ${varCount} variable(s) from "${args.vault}" → "${args.file}" [env: ${args.env}]\x1b[0m`);
-}
-
-function cmdListEnvs(args) {
-  const vaultPath = path.resolve(args.vault);
-  if (!fs.existsSync(vaultPath)) {
-    console.error(`\x1b[31mError: Vault not found: ${vaultPath}\x1b[0m`);
-    process.exit(1);
-  }
-
-  const vaultData = fs.readFileSync(vaultPath, 'utf-8');
-  const envs = listEnvironments(vaultData);
-
-  console.log(`\x1b[1m\x1b[36m🔐 Environments in vault:\x1b[0m`);
-  if (envs.length === 0) {
-    console.log('  (none)');
-  } else {
-    envs.forEach(e => console.log(`  • ${e}`));
-  }
-}
-
-function cmdDiff(args) {
-  if (!args.passphrase) {
-    console.error('\x1b[31mError: --passphrase is required\x1b[0m');
-    process.exit(1);
-  }
-
-  const envPath = path.resolve(args.file);
-  const vaultPath = path.resolve(args.vault);
-
-  if (!fs.existsSync(envPath)) {
-    console.error(`\x1b[31mError: File not found: ${envPath}\x1b[0m`);
-    process.exit(1);
-  }
-  if (!fs.existsSync(vaultPath)) {
-    console.error(`\x1b[31mError: Vault not found: ${vaultPath}\x1b[0m`);
-    process.exit(1);
-  }
-
-  const localContent = fs.readFileSync(envPath, 'utf-8');
-  const vaultData = fs.readFileSync(vaultPath, 'utf-8');
-  const vaultContent = extractVault(vaultData, args.passphrase, args.env);
-
-  const localVars = parseEnvFile(localContent);
-  const vaultVars = parseEnvFile(vaultContent);
-
-  const allKeys = new Set([...Object.keys(localVars), ...Object.keys(vaultVars)]);
-  let hasChanges = false;
-
-  console.log(`\x1b[1m\x1b[36m🔍 Diff: local "${args.file}" vs vault [env: ${args.env}]\x1b[0m\n`);
-
-  for (const key of [...allKeys].sort()) {
-    const local = localVars[key];
-    const vault = vaultVars[key];
-
-    if (local !== undefined && vault === undefined) {
-      console.log(`  \x1b[32m+ ${key}=${local}\x1b[0m  (local only)`);
-      hasChanges = true;
-    } else if (local === undefined && vault !== undefined) {
-      console.log(`  \x1b[31m- ${key}=${vault}\x1b[0m  (vault only)`);
-      hasChanges = true;
-    } else if (local !== vault) {
-      console.log(`  \x1b[33m~ ${key}: "${vault}" → "${local}"\x1b[0m`);
-      hasChanges = true;
-    }
-  }
-
-  if (!hasChanges) {
-    console.log('  \x1b[32m✔ No differences found.\x1b[0m');
-  }
-}
-
-function run(argv) {
-  const args = parseArgs(argv || process.argv);
-
   if (!args.command) {
-    printUsage();
-    process.exit(0);
+    out.write(HELP);
+    return 0;
   }
 
-  switch (args.command) {
-    case 'encrypt':  cmdEncrypt(args); break;
-    case 'decrypt':  cmdDecrypt(args); break;
-    case 'list-envs': cmdListEnvs(args); break;
-    case 'diff':     cmdDiff(args); break;
-    default:
-      console.error(`\x1b[31mUnknown command: ${args.command}\x1b[0m`);
-      printUsage();
-      process.exit(1);
+  const filePath = path.resolve(cwd, args.file);
+  const vaultPath = path.resolve(cwd, args.vault);
+  const passphrase = args.passphrase || env[PASSPHRASE_VAR] || '';
+  const needPassphrase = () => {
+    if (!passphrase) throw new UsageError(`A passphrase is required: set ${PASSPHRASE_VAR} or pass --passphrase.`);
+    return passphrase;
+  };
+  const readVault = () => {
+    if (!fs.existsSync(vaultPath)) throw new Error(`Vault not found: ${args.vault}`);
+    return fs.readFileSync(vaultPath, 'utf8');
+  };
+
+  try {
+    switch (args.command) {
+      case 'encrypt': {
+        const secret = needPassphrase();
+        if (!fs.existsSync(filePath)) throw new Error(`File not found: ${args.file}`);
+        const content = fs.readFileSync(filePath, 'utf8');
+        const existing = fs.existsSync(vaultPath) ? fs.readFileSync(vaultPath, 'utf8') : null;
+        fs.writeFileSync(vaultPath, `${upsertEnvironment(existing, args.env, content, secret)}\n`);
+        const count = Object.keys(parseEnvFile(content)).length;
+        out.write(`Encrypted ${count} variable(s) from ${args.file} into ${args.vault} [env: ${args.env}]\n`);
+        return 0;
+      }
+      case 'decrypt': {
+        const secret = needPassphrase();
+        const content = extractVault(readVault(), secret, args.env);
+        if (fs.existsSync(filePath) && fs.readFileSync(filePath, 'utf8') !== content && !args.force) {
+          throw new Error(`${args.file} already exists and differs from the vault. Run "env-vault-sync diff" to compare, or add --force to overwrite it.`);
+        }
+        fs.writeFileSync(filePath, content);
+        const count = Object.keys(parseEnvFile(content)).length;
+        out.write(`Decrypted ${count} variable(s) from ${args.vault} into ${args.file} [env: ${args.env}]\n`);
+        return 0;
+      }
+      case 'diff': {
+        const secret = needPassphrase();
+        if (!fs.existsSync(filePath)) throw new Error(`File not found: ${args.file}`);
+        const local = parseEnvFile(fs.readFileSync(filePath, 'utf8'));
+        const stored = parseEnvFile(extractVault(readVault(), secret, args.env));
+        const show = (v) => (args.showValues ? `=${v}` : '');
+        const lines = [];
+        for (const key of [...new Set([...Object.keys(local), ...Object.keys(stored)])].sort()) {
+          if (!(key in stored)) lines.push(`  + ${key}${show(local[key])}  (only in ${args.file})`);
+          else if (!(key in local)) lines.push(`  - ${key}${show(stored[key])}  (only in the vault)`);
+          else if (local[key] !== stored[key]) {
+            lines.push(args.showValues ? `  ~ ${key}: "${stored[key]}" -> "${local[key]}"` : `  ~ ${key}  (value differs)`);
+          }
+        }
+        out.write(`${args.file} compared with ${args.vault} [env: ${args.env}]\n`);
+        out.write(lines.length ? `${lines.join('\n')}\n` : '  No differences.\n');
+        return lines.length ? 3 : 0;
+      }
+      case 'list-envs': {
+        const envs = listEnvironments(readVault());
+        out.write(envs.length ? `${envs.map((e) => `  ${e}`).join('\n')}\n` : '  (no environments)\n');
+        return 0;
+      }
+      default:
+        throw new UsageError(`Unknown command: ${args.command}`);
+    }
+  } catch (e) {
+    if (e instanceof UsageError) {
+      err.write(`Error: ${e.message}\n`);
+      return 2;
+    }
+    err.write(`Error: ${e.message}\n`);
+    return 1;
   }
 }
 
-module.exports = { run, parseArgs };
+module.exports = { run, parseArgs, HELP, PASSPHRASE_VAR };

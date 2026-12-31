@@ -1,4 +1,6 @@
-const crypto = require('crypto');
+'use strict';
+
+const crypto = require('node:crypto');
 
 const ALGORITHM = 'aes-256-gcm';
 const KEY_LENGTH = 32;
@@ -55,8 +57,9 @@ function parseEnvFile(content) {
   if (!content || !content.trim()) return vars;
 
   for (const line of content.split('\n')) {
-    const trimmed = line.trim();
+    let trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
+    if (trimmed.startsWith('export ')) trimmed = trimmed.slice(7).trim();
     const eqIndex = trimmed.indexOf('=');
     if (eqIndex === -1) continue;
     const key = trimmed.substring(0, eqIndex).trim();
@@ -114,6 +117,26 @@ function extractVault(vaultData, passphrase, environment) {
   return result;
 }
 
+/**
+ * Add or replace one environment in a vault, keeping the others.
+ * Returns the new vault as a JSON string.
+ */
+function upsertEnvironment(vaultData, envName, content, passphrase) {
+  const existing = vaultData ? (typeof vaultData === 'string' ? JSON.parse(vaultData) : vaultData) : null;
+  if (existing && (typeof existing !== 'object' || !existing.environments)) {
+    throw new Error('Invalid vault format: missing environments');
+  }
+  const now = new Date().toISOString();
+  const vault = {
+    version: VAULT_VERSION,
+    created: (existing && existing.created) || now,
+    updated: now,
+    environments: { ...((existing && existing.environments) || {}) },
+  };
+  vault.environments[envName] = encrypt(content, passphrase);
+  return JSON.stringify(vault, null, 2);
+}
+
 function listEnvironments(vaultData) {
   const vault = typeof vaultData === 'string' ? JSON.parse(vaultData) : vaultData;
   if (!vault.environments) return [];
@@ -127,5 +150,6 @@ module.exports = {
   serializeEnvFile,
   createVault,
   extractVault,
+  upsertEnvironment,
   listEnvironments
 };
