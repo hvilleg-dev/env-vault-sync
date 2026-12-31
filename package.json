@@ -1,6 +1,6 @@
 {
   "name": "env-vault-sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Secure environment variable encryption and team synchronization via git-safe .env.vault files. Zero dependencies, AES-256-GCM.",
   "main": "src/vault.js",
   "bin": {
@@ -33,5 +33,13 @@
   },
   "engines": {
     "node": ">=18.0.0"
-  }
+  },
+  "files": [
+    "bin",
+    "src/*.js",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "homepage": "https://github.com/hvilleg-dev/env-vault-sync#readme"
 }
